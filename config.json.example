@@ -1,0 +1,9 @@
+{
+  "discordToken": "YOUR_DISCORD_BOT_TOKEN",
+  "openrouterApiKey": "YOUR_OPENROUTER_API_KEY",
+  "modelId": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "maxIterationsPerTask": 40,
+  "defaultApprovalMode": "human",
+  "openrouterReferer": "https://github.com/blossom-discord-agent",
+  "openrouterTitle": "Blossom Discord Agent"
+}

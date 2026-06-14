@@ -1,0 +1,6 @@
+.gradle/
+build/
+config.json
+.env
+data/
+*.log
