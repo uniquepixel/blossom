@@ -16,6 +16,7 @@ data class GuildConfig(
     var ticketMessageId: String? = null,
     var defaultApprovalMode: String = "human",
     var subagentApprovalMode: String = "parent-checked",
+    var debugLogChannelId: String? = null,
 )
 
 object GuildStore {

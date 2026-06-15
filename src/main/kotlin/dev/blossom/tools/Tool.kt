@@ -13,6 +13,8 @@ data class ToolContext(
     val threadId: String,
     /** Allowed categories for subagents; empty = no restriction (parent session). */
     val allowedCategories: Set<String> = emptySet(),
+    /** Non-null when Blossom was summoned by a user; tools must scope reads to this user. */
+    val requesterId: String? = null,
 )
 
 /**

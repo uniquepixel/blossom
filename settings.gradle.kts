@@ -1,1 +1,1 @@
-rootProject.name = "discordagent"
+rootProject.name = "blossom"

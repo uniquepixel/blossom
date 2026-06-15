@@ -117,23 +117,36 @@ private object RateLimiter {
     private val timestamps = ArrayDeque<Long>(21)
     private const val MAX_PER_MINUTE = 20
 
-    suspend fun acquire() = mutex.withLock {
-        val now = System.currentTimeMillis()
-        while (timestamps.isNotEmpty() && now - timestamps.first() > 60_000) timestamps.removeFirst()
-        if (timestamps.size >= MAX_PER_MINUTE) {
-            val waitMs = 60_000 - (now - timestamps.first()) + 100
-            log.info("Rate limit: waiting ${waitMs}ms")
-            mutex.unlock()
+    suspend fun acquire() {
+        while (true) {
+            val waitMs: Long = mutex.withLock {
+                val now = System.currentTimeMillis()
+                while (timestamps.isNotEmpty() && now - timestamps.first() > 60_000) timestamps.removeFirst()
+                if (timestamps.size >= MAX_PER_MINUTE) {
+                    60_000L - (now - timestamps.first()) + 100
+                } else {
+                    timestamps.addLast(now)
+                    0L
+                }
+            }
+            if (waitMs <= 0L) return
+            log.info("Rate limit bucket full (${MAX_PER_MINUTE}/min) — waiting ${waitMs}ms")
             delay(waitMs)
-            mutex.lock()
         }
-        timestamps.addLast(System.currentTimeMillis())
     }
 }
 
 // ─── Client ───────────────────────────────────────────────────────────────────
 
 object OpenRouterClient {
+    var currentModelId: String = Config.bot.modelId
+        private set
+
+    fun setModel(modelId: String) {
+        log.info("Model switching: ${currentModelId} → $modelId")
+        currentModelId = modelId
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -156,10 +169,12 @@ object OpenRouterClient {
         RateLimiter.acquire()
         val cfg = Config.bot
         val bodyStr = buildRequestBody(messages, tools, stream = true)
+        log.info("→ chatStream | model=${currentModelId} msgs=${messages.size} tools=${tools.size} reasoning=${cfg.enableReasoning}")
 
         var retries = 0
         while (true) {
             val request = buildRequest(bodyStr, cfg)
+            val t0 = System.currentTimeMillis()
             val resp = http.newCall(request).execute()
             when {
                 resp.isSuccessful -> {
@@ -201,6 +216,9 @@ object OpenRouterClient {
                         ToolCallWire(id = b.id, function = FunctionCallWire(b.name, b.args.toString().trim()))
                     }.takeIf { it.isNotEmpty() }
 
+                    val elapsedMs = System.currentTimeMillis() - t0
+                    log.info("← chatStream done in ${elapsedMs}ms | content=${fullContent.length}ch reasoning=${fullReasoning.length}ch tools=${toolCalls?.size ?: 0}")
+
                     return ChatResponse(
                         choices = listOf(
                             Choice(
@@ -219,7 +237,7 @@ object OpenRouterClient {
                     resp.close()
                     if (retries >= maxRetries) throw QuotaExhaustedException("Rate/quota limit hit after $maxRetries retries")
                     val backoffMs = (2.0.pow(retries) * 5_000).toLong().coerceAtMost(120_000)
-                    log.warn("429 from OpenRouter, backoff ${backoffMs}ms (retry ${retries + 1}/$maxRetries)")
+                    log.warn("429 from OpenRouter — backoff ${backoffMs}ms (retry ${retries + 1}/$maxRetries)")
                     delay(backoffMs)
                     retries++
                     RateLimiter.acquire()
@@ -242,21 +260,24 @@ object OpenRouterClient {
         RateLimiter.acquire()
         val cfg = Config.bot
         val bodyStr = buildRequestBody(messages, tools, stream = false)
+        log.info("→ chat | model=${currentModelId} msgs=${messages.size}")
 
         var retries = 0
         while (true) {
             val request = buildRequest(bodyStr, cfg)
+            val t0 = System.currentTimeMillis()
             val resp = http.newCall(request).execute()
             when {
                 resp.isSuccessful -> {
                     val text = resp.body!!.string()
+                    log.info("← chat done in ${System.currentTimeMillis() - t0}ms")
                     return json.decodeFromString<ChatResponse>(text)
                 }
                 resp.code == 429 -> {
                     resp.close()
                     if (retries >= maxRetries) throw QuotaExhaustedException("Rate/quota limit hit after $maxRetries retries")
                     val backoffMs = (2.0.pow(retries) * 5_000).toLong().coerceAtMost(120_000)
-                    log.warn("429 from OpenRouter, backoff ${backoffMs}ms (retry ${retries + 1}/$maxRetries)")
+                    log.warn("429 from OpenRouter — backoff ${backoffMs}ms (retry ${retries + 1}/$maxRetries)")
                     delay(backoffMs)
                     retries++
                     RateLimiter.acquire()
@@ -272,7 +293,7 @@ object OpenRouterClient {
 
     private fun buildRequestBody(messages: List<ChatMessage>, tools: List<ToolSpec>, stream: Boolean): String =
         buildJsonObject {
-            put("model", Config.bot.modelId)
+            put("model", currentModelId)
             put("stream", stream)
             put("messages", json.encodeToJsonElement(messages))
             if (tools.isNotEmpty()) {
@@ -290,7 +311,7 @@ object OpenRouterClient {
                 })
                 put("tool_choice", "auto")
             }
-            put("include_reasoning", true)
+            put("include_reasoning", Config.bot.enableReasoning)
         }.toString()
 
     private fun buildRequest(bodyStr: String, cfg: dev.blossom.config.BotConfig) =

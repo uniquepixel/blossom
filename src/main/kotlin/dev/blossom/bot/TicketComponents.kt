@@ -72,7 +72,10 @@ object TicketComponents {
             .also { builder ->
                 convs.take(25).forEach { c ->
                     val ts = java.time.Instant.ofEpochMilli(c.createdAt).toString().take(10)
-                    builder.addOption(c.title.take(95), c.threadId, "$ts — by <@${c.createdBy}>")
+                    val creator = guild.getMemberById(c.createdBy)?.effectiveName
+                        ?: event.jda.getUserById(c.createdBy)?.name
+                        ?: c.createdBy
+                    builder.addOption(c.title.take(95), c.threadId, "$ts — by $creator")
                 }
             }
             .build()

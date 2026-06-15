@@ -27,6 +27,12 @@ private fun boolProp(desc: String) = buildJsonObject { put("type", "boolean"); p
 private fun guild(ctx: ToolContext) = ctx.jda.getGuildById(ctx.guildId)
     ?: error("Guild ${ctx.guildId} not found")
 
+private fun visibleTo(ctx: ToolContext, channel: net.dv8tion.jda.api.entities.channel.middleman.GuildChannel): Boolean {
+    val rid = ctx.requesterId ?: return true   // no requester scoping (dedicated agent) → all visible
+    val member = guild(ctx).getMemberById(rid) ?: return false
+    return member.hasPermission(channel, net.dv8tion.jda.api.Permission.VIEW_CHANNEL)
+}
+
 object ChannelTools {
     val all: List<Tool> = listOf(
 
@@ -44,6 +50,7 @@ object ChannelTools {
         Tool("list_text_channels", "List all text channels in the server.", schema(),
             false, CAT, "get") { _, ctx ->
             guild(ctx).textChannels
+                .filter { visibleTo(ctx, it) }
                 .joinToString("\n") { "#${it.name} [${it.id}] pos=${it.position}" }
                 .ifEmpty { "No text channels" }
         },
@@ -53,11 +60,16 @@ object ChannelTools {
             val g = guild(ctx)
             buildString {
                 g.categories.forEach { cat ->
-                    appendLine("📁 ${cat.name} [${cat.id}]")
-                    cat.channels.forEach { ch -> appendLine("   ${ch.name} [${ch.id}] (${ch.type})") }
+                    if (visibleTo(ctx, cat)) {
+                        appendLine("📁 ${cat.name} [${cat.id}]")
+                        cat.channels.forEach { ch ->
+                            if (visibleTo(ctx, ch)) appendLine("   ${ch.name} [${ch.id}] (${ch.type})")
+                        }
+                    }
                 }
                 val uncategorized = g.channels.filter { ch ->
                     ch.type != ChannelType.CATEGORY && (ch as? ICategorizableChannel)?.parentCategory == null
+                    && visibleTo(ctx, ch)
                 }
                 if (uncategorized.isNotEmpty()) {
                     appendLine("📁 (no category)")
@@ -70,7 +82,7 @@ object ChannelTools {
             "query" to strProp("Search string"), required = listOf("query")),
             false, CAT, "get") { args, ctx ->
             val q = args["query"]!!.jsonPrimitive.content.lowercase()
-            guild(ctx).channels.filter { q in it.name.lowercase() }
+            guild(ctx).channels.filter { q in it.name.lowercase() && visibleTo(ctx, it) }
                 .joinToString("\n") { "${it.name} [${it.id}] (${it.type})" }
                 .ifEmpty { "No channels matching '$q'" }
         },
@@ -206,19 +218,26 @@ Tool("create_stage_channel", "Create a new stage channel.", schema(
             "Deleted channel '#$name'"
         },
 
-        Tool("move_channel_to_category", "Move a channel to a different category.", schema(
+        Tool("move_channel_to_category", "Move a channel into a different category (works for text, announcement, voice, stage, and forum channels).", schema(
             "channel_id" to strProp("Channel ID"),
             "category_id" to strProp("Target category ID"),
             required = listOf("channel_id", "category_id")), true, CAT, "manage") { args, ctx ->
             val g = guild(ctx)
             val cat = g.getCategoryById(args["category_id"]!!.jsonPrimitive.content)
                 ?: return@Tool "Category not found"
-            when (val ch = g.getGuildChannelById(args["channel_id"]!!.jsonPrimitive.content) ?: return@Tool "Channel not found") {
-                is TextChannel -> cat.modifyTextChannelPositions().selectPosition(ch).moveTo(0).complete()
-                is net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel -> cat.modifyVoiceChannelPositions().selectPosition(ch).moveTo(0).complete()
-                else -> return@Tool "Only text/voice channels can be moved to categories"
+            val ch = g.getGuildChannelById(args["channel_id"]!!.jsonPrimitive.content)
+                ?: return@Tool "Channel not found"
+            if (ch !is ICategorizableChannel) return@Tool "This channel type can't be placed in a category"
+            if (ch.parentCategory?.idLong == cat.idLong) return@Tool "Channel '${ch.name}' is already in category '${cat.name}'"
+            when (ch) {
+                is TextChannel -> ch.manager.setParent(cat).complete()
+                is net.dv8tion.jda.api.entities.channel.concrete.NewsChannel -> ch.manager.setParent(cat).complete()
+                is net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel -> ch.manager.setParent(cat).complete()
+                is net.dv8tion.jda.api.entities.channel.concrete.StageChannel -> ch.manager.setParent(cat).complete()
+                is net.dv8tion.jda.api.entities.channel.concrete.ForumChannel -> ch.manager.setParent(cat).complete()
+                else -> return@Tool "This channel type can't be moved to a category"
             }
-            "Channel moved to category '${cat.name}'"
+            "Channel '${ch.name}' moved to category '${cat.name}'"
         },
 
         Tool("set_channel_permission", "Set a permission override on a channel for a role or member.", schema(

@@ -3,7 +3,11 @@ package dev.blossom.agent
 import dev.blossom.persistence.ConversationMeta
 import dev.blossom.persistence.ConversationStore
 import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.entities.Guild
+import net.dv8tion.jda.api.entities.Member
 import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
+import net.dv8tion.jda.api.entities.emoji.Emoji
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 
@@ -11,6 +15,43 @@ private val log = LoggerFactory.getLogger("ConversationManager")
 
 object ConversationManager {
     private val sessions = ConcurrentHashMap<String, AgentSession>()
+    private val summonSessions = ConcurrentHashMap<String, AgentSession>()  // keyed by origin channel id
+
+    /** Active summon session for a channel, if any. */
+    fun summonFor(channelId: String): AgentSession? = summonSessions[channelId]
+
+    /**
+     * Start a fresh summon session in a normal channel. Posts a brief acknowledgement + 👀 reaction,
+     * then kicks off the agent with the user's request. Transient — not persisted to disk.
+     */
+    fun startSummon(
+        jda: JDA,
+        guild: Guild,
+        originChannel: GuildMessageChannel,
+        requester: Member,
+        requestText: String,
+        triggerMessageId: String,
+        logChannel: GuildMessageChannel?,
+    ) {
+        val meta = ConversationMeta(
+            threadId = "summon:${originChannel.id}",   // synthetic key; NOT saved to disk
+            guildId = guild.id,
+            title = "Summon in #${originChannel.name}",
+            createdBy = requester.id,
+        )
+        val session = AgentSession(
+            meta, jda,
+            isSummon = true,
+            summonReply = originChannel,
+            summonLog = logChannel,
+            triggerMessageId = triggerMessageId,
+        )
+        summonSessions[originChannel.id] = session
+        // Only the 👀 reaction is immediate ("seen"). Whether to post a "give me a moment" note
+        // is the model's decision (the `defer` tool) — a simple question is answered directly.
+        runCatching { originChannel.addReactionById(triggerMessageId, Emoji.fromUnicode("👀")).queue() }
+        session.receiveUserMessage(requestText, authorId = requester.id)
+    }
 
     fun register(threadId: String, session: AgentSession) {
         sessions[threadId] = session

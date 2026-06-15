@@ -48,6 +48,7 @@ tasks.test {
 }
 
 tasks.jar {
+    archiveFileName.set("blossom.jar")
     manifest { attributes["Main-Class"] = "dev.blossom.MainKt" }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })

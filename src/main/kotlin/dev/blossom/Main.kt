@@ -33,13 +33,18 @@ fun main() {
         .build()
         .awaitReady()
 
-    log.info("JDA ready. Registering slash commands…")
+    log.info("JDA ready. Registering slash commands for ${jda.guilds.size} guild(s)…")
 
-    // Register global slash commands
-    jda.updateCommands().addCommands(
+    val commands = listOf(
         Commands.slash("setup", "Configure the Blossom AI channel for this server")
             .addOption(OptionType.CHANNEL, "channel", "Existing channel to use (leave blank to create one)", false),
-    ).queue()
+        Commands.slash("restart", "Shut down the bot process (service will restart it automatically)"),
+        Commands.slash("model", "Switch the active LLM model at runtime (bot owner only)")
+            .addOption(OptionType.STRING, "id", "OpenRouter model ID, e.g. meta-llama/llama-3.3-70b-instruct:free", true),
+        Commands.slash("blossom-log", "Set the channel where Blossom posts its full reasoning/tool trace for summoned tasks (admin only)")
+            .addOption(OptionType.CHANNEL, "channel", "Channel for debug logs (leave blank to disable logging)", false),
+    )
+    jda.guilds.forEach { it.updateCommands().addCommands(commands).queue() }
 
     // Rehydrate existing conversations for all guilds
     log.info("Rehydrating conversations for ${jda.guilds.size} guild(s)…")

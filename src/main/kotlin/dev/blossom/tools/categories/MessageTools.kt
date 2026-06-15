@@ -21,14 +21,27 @@ private fun guild(ctx: dev.blossom.tools.ToolContext) = ctx.jda.getGuildById(ctx
 object MessageTools {
     val all: List<Tool> = listOf(
 
-        Tool("send_message", "Send a message to a channel.", schema(
+        Tool("send_message", "Send a message to a channel. By default this pings NOBODY, even if the text contains @everyone, @here, a role or a user mention — they render but do not notify. To deliberately notify people, set `mentions`.", schema(
             "channel_id" to strProp("Channel ID"),
             "content" to strProp("Message content"),
+            "mentions" to strProp("Optional: who may actually be pinged. Comma-separated from: everyone, roles, users. Omit for no pings (default). Only use when the admin asked you to notify people."),
             required = listOf("channel_id", "content")), true, CAT, "send") { args, ctx ->
             val ch = ctx.jda.getTextChannelById(args["channel_id"]!!.jsonPrimitive.content)
                 ?: return@Tool "Channel not found"
-            val msg = ch.sendMessage(args["content"]!!.jsonPrimitive.content).complete()
-            "Message sent [${msg.id}]"
+            val allowed = args["mentions"]?.jsonPrimitive?.contentOrNull
+                ?.split(",")?.mapNotNull {
+                    when (it.trim().lowercase()) {
+                        "everyone", "here" -> net.dv8tion.jda.api.entities.Message.MentionType.EVERYONE
+                        "roles", "role"    -> net.dv8tion.jda.api.entities.Message.MentionType.ROLE
+                        "users", "user"    -> net.dv8tion.jda.api.entities.Message.MentionType.USER
+                        else -> null
+                    }
+                }?.distinct() ?: emptyList()
+            val msg = ch.sendMessage(args["content"]!!.jsonPrimitive.content)
+                .setAllowedMentions(allowed)
+                .complete()
+            "Message sent [${msg.id}]" + if (allowed.isEmpty()) " (no pings)"
+                else " (allowed pings: ${allowed.joinToString { it.name.lowercase() }})"
         },
 
         Tool("send_embed", "Send an embed message to a channel.", schema(
@@ -57,7 +70,9 @@ object MessageTools {
             required = listOf("channel_id", "message_id", "content")), true, CAT, "manage") { args, ctx ->
             val ch = ctx.jda.getTextChannelById(args["channel_id"]!!.jsonPrimitive.content)
                 ?: return@Tool "Channel not found"
-            ch.editMessageById(args["message_id"]!!.jsonPrimitive.content, args["content"]!!.jsonPrimitive.content).complete()
+            ch.editMessageById(args["message_id"]!!.jsonPrimitive.content, args["content"]!!.jsonPrimitive.content)
+                .setAllowedMentions(emptyList())
+                .complete()
             "Message edited"
         },
 

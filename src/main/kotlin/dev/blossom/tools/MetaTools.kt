@@ -122,5 +122,70 @@ object MetaTools {
         },
     )
 
-    val all = listOf(LIST_CATEGORIES, GET_CATEGORY_TOOLS, SPAWN_SUBAGENT, FINISH)
+    val NOTIFY_ADMIN = Tool(
+        name = "notify_admin",
+        description = "Send a message to the admin that actually PINGS them (a real notification). " +
+            "Your normal replies never ping — use this only to get their attention: when they asked " +
+            "you to ping/notify them (e.g. \"ping me when you're done\"), or when you are blocked and " +
+            "need their input to continue. Use sparingly; one ping, not many.",
+        parameters = buildJsonObject {
+            put("type", "object")
+            putJsonObject("properties") {
+                putJsonObject("message") {
+                    put("type", "string")
+                    put("description", "What to tell the admin (the ping is added automatically)")
+                }
+            }
+            put("required", buildJsonArray { add("message") })
+        },
+        mutating = false,
+        category = "_meta",
+        subcategory = "meta",
+        // Real handler is wired in by AgentSession (needs the thread + admin id), so this stub is replaced.
+        handler = { _, _ -> "notify_admin is handled by the session layer" },
+    )
+
+    val DEFER = Tool(
+        name = "defer",
+        description = "ONLY for a summoned task, and ONLY when you genuinely cannot answer right away and will " +
+            "need to do background work first (multiple steps, reading a lot of history, drafting something). " +
+            "Posts a short, friendly 'give me a moment' note to the user (it does NOT ping them). " +
+            "For anything you can answer immediately, do NOT defer — just answer with `finish`. " +
+            "Write the `note` yourself in a natural, varied way (e.g. \"Klar, Sekunde.\" / \"Lass mich kurz nachschauen.\" / \"Bin gleich zurück.\") — do not reuse a fixed phrase.",
+        parameters = buildJsonObject {
+            put("type", "object")
+            putJsonObject("properties") {
+                putJsonObject("note") {
+                    put("type", "string")
+                    put("description", "Short friendly acknowledgement, written in your own words — vary it naturally each time")
+                }
+            }
+            put("required", buildJsonArray { add("note") })
+        },
+        mutating = false,
+        category = "_meta",
+        subcategory = "meta",
+        // Real handler is wired in by AgentSession (needs the channel), so this stub is replaced.
+        handler = { _, _ -> "defer is handled by the session layer" },
+    )
+
+    val SAY = Tool(
+        name = "say",
+        description = "Summoned tasks only. Send a message to the user in the channel WITHOUT finishing the task — " +
+            "e.g. a clarifying question or a short interim update. Set `wait_for_reply=true` if you need their answer " +
+            "before continuing (the loop pauses until they reply); set it false (default) to post and keep working. " +
+            "To deliver your FINAL answer, use `finish` instead, not `say`.",
+        parameters = buildJsonObject {
+            put("type", "object")
+            putJsonObject("properties") {
+                putJsonObject("message") { put("type", "string"); put("description", "What to say to the user, in your own words") }
+                putJsonObject("wait_for_reply") { put("type", "boolean"); put("description", "true = wait for the user's reply before continuing; false = keep working") }
+            }
+            put("required", buildJsonArray { add("message") })
+        },
+        mutating = false, category = "_meta", subcategory = "meta",
+        handler = { _, _ -> "say is handled by the session layer" },
+    )
+
+    val all = listOf(LIST_CATEGORIES, GET_CATEGORY_TOOLS, SPAWN_SUBAGENT, FINISH, NOTIFY_ADMIN, DEFER, SAY)
 }
