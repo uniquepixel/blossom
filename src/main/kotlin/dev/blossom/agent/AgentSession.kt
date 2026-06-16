@@ -507,7 +507,23 @@ class AgentSession(
     private fun summonReadGuard(toolName: String, args: JsonObject): String? {
         val rid = currentRequesterId ?: return "Error: I can't tell who's asking, so I won't read that."
         val guild = jda.getGuildById(meta.guildId) ?: return "Error: guild unavailable"
-        val member = guild.getMemberById(rid) ?: return "Error: I can't verify your permissions, so I won't read that."
+        var member = guild.getMemberById(rid)
+            ?: runCatching { guild.retrieveMemberById(rid).complete() }.getOrNull()
+            ?: return "Error: I can't verify your permissions, so I won't read that."
+
+        // Scope reads to what the requester can actually see in Discord — which includes
+        // everything their roles grant, not just per-user overrides. A server administrator
+        // (or the guild owner) can view every channel, so their reads aren't scoped at all.
+        // If the cached member doesn't already look like an admin, re-fetch fresh role data
+        // once before trusting that: the member cache can lag behind role/permission changes,
+        // which would otherwise wrongly deny someone who can see the channel.
+        fun isAdmin(m: net.dv8tion.jda.api.entities.Member) =
+            m.isOwner || m.hasPermission(net.dv8tion.jda.api.Permission.ADMINISTRATOR)
+        if (!isAdmin(member)) {
+            runCatching { guild.retrieveMemberById(rid).complete() }.getOrNull()?.let { member = it }
+        }
+        if (isAdmin(member)) return null
+
         val channelId = args["channel_id"]?.jsonPrimitive?.contentOrNull
             ?: args["category_id"]?.jsonPrimitive?.contentOrNull
         if (channelId != null) {

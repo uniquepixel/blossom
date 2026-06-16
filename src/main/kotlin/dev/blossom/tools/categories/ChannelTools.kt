@@ -30,7 +30,9 @@ private fun guild(ctx: ToolContext) = ctx.jda.getGuildById(ctx.guildId)
 private fun visibleTo(ctx: ToolContext, channel: net.dv8tion.jda.api.entities.channel.middleman.GuildChannel): Boolean {
     val rid = ctx.requesterId ?: return true   // no requester scoping (dedicated agent) → all visible
     val member = guild(ctx).getMemberById(rid) ?: return false
-    return member.hasPermission(channel, net.dv8tion.jda.api.Permission.VIEW_CHANNEL)
+    // Administrators and the guild owner can see every channel in Discord, regardless of overrides.
+    if (member.isOwner || member.hasPermission(Permission.ADMINISTRATOR)) return true
+    return member.hasPermission(channel, Permission.VIEW_CHANNEL)
 }
 
 object ChannelTools {
